@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>幸运大转盘</title>
+    <style>
+        body {
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+            background: #f5f7fa;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        /* 顶部数据栏 */
+        .header-stats {
+            display: flex;
+            gap: 20px;
+            margin-bottom: 20px;
+            z-index: 10;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 10px 20px;
+            border-radius: 50px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            text-align: center;
+            font-size: 14px;
+            color: #666;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .stat-num {
+            font-size: 20px;
+            font-weight: bold;
+            color: #ff5e00;
+        }
+
+        /* 转盘外壳 */
+        .wheel-wrapper {
+            position: relative;
+            width: 320px;
+            height: 320px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* 旋转的圆盘 */
+        .wheel {
+            width: 100%;
+            height: 100%;
+            border-radius: 50%;
+            position: relative;
+            transition: transform 3s cubic-bezier(0.17, 0.67, 0.12, 0.99);
+            box-shadow: 0 0 15px rgba(0,0,0,0.2);
+            border: 8px solid white;
+            box-sizing: border-box;
+            overflow: hidden;
+            /* 使用圆锥渐变直接画出扇区背景 */
+            background: conic-gradient(
+                #FFADAD 0% 16.66%,   /* 0.1元 */
+                #FFD6A5 16.66% 33.33%, /* 0.3元 */
+                #FDFFB6 33.33% 50%,    /* 1元 */
+                #CAFFBF 50% 66.66%,    /* 3元 */
+                #9BF6FF 66.66% 83.33%, /* 未中奖 */
+                #A0C4FF 83.33% 100%    /* 再来一次 */
+            );
+        }
+
+        /* 选项文字容器 */
+        .wheel-label {
+            position: absolute;
+            top: 0;
+            left: 50%;
+            width: 1px;
+            height: 50%;
+            transform-origin: 50% 100%; /* 以圆心为旋转点 */
+            display: flex;
+            justify-content: center;
+            padding-top: 20px;
+        }
+
+        .text-content {
+            background: rgba(255,255,255,0.8);
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-weight: bold;
+            font-size: 14px;
+            color: #333;
+            white-space: nowrap;
+            writing-mode: vertical-rl; /* 竖排文字，更有趣 */
+            text-orientation: upright;
+        }
+
+        /* 中心按钮（不动） */
+        .center-btn {
+            position: absolute;
+            width: 90px;
+            height: 90px;
+            background: linear-gradient(135deg, #ff9a44, #fc6076);
+            border-radius: 50%;
+            border: 5px solid white;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.3);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            color: white;
+            font-size: 22px;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 20;
+            user-select: none;
+        }
+
+        .center-btn:active {
+            transform: scale(0.95);
+        }
+
+        .center-btn.disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        /* 指针（位于中心按钮上方的小三角） */
+        .pointer {
+            position: absolute;
+            top: -18px; /* 让它稍微突出一部分 */
+            width: 0; 
+            height: 0; 
+            border-left: 12px solid transparent;
+            border-right: 12px solid transparent;
+            border-bottom: 20px solid white;
+            z-index: 21;
+        }
+
+        /* 弹窗样式 */
+        .modal-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.6);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        .modal {
+            background: white;
+            padding: 25px;
+            border-radius: 15px;
+            width: 80%;
+            max-width: 300px;
+            text-align: center;
+            animation: popIn 0.3s ease;
+        }
+        @keyframes popIn {
+            from { transform: scale(0.8); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+        .modal h3 { margin-top: 0; color: #ff5e00; }
+        .modal p { font-size: 16px; color: #333; margin: 15px 0; }
+        .modal-btn {
+            background: #ff5e00;
+            color: white;
+            border: none;
+            padding: 10px 25px;
+            border-radius: 20px;
+            font-size: 16px;
+            cursor: pointer;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="header-stats">
+        <div class="stat-card">
+            剩余次数 <span class="stat-num" id="spin-count">5</span>
+        </div>
+        <div class="stat-card">
+            当前金额 <span class="stat-num" id="money-count">0.0</span>
+        </div>
+    </div>
+
+    <div class="wheel-wrapper">
+        
+        <div class="wheel" id="wheel">
+            <div class="wheel-label" style="transform: rotate(30deg);"><span class="text-content">0.1元</span></div>
+            <div class="wheel-label" style="transform: rotate(90deg);"><span class="text-content">0.3元</span></div>
+            <div class="wheel-label" style="transform: rotate(150deg);"><span class="text-content">1元</span></div>
+            <div class="wheel-label" style="transform: rotate(210deg);"><span class="text-content">3元</span></div>
+            <div class="wheel-label" style="transform: rotate(270deg);"><span class="text-content">未中奖</span></div>
+            <div class="wheel-label" style="transform: rotate(330deg);"><span class="text-content">再来一次</span></div>
+        </div>
+
+        <div class="center-btn" id="start-btn" onclick="startSpin()">
+            <div class="pointer"></div>
+            开始
+        </div>
+
+    </div>
+
+    <div class="modal-overlay" id="modal">
+        <div class="modal">
+            <h3 id="modal-title">恭喜</h3>
+            <p id="modal-msg">内容</p>
+            <button class="modal-btn" onclick="closeModal()">确定</button>
+        </div>
+    </div>
+
+    <script>
+        // 游戏状态
+        let spinsLeft = 5;
+        let totalMoney = 0.0;
+        let stepIndex = 0; // 当前执行到第几步
+        let isSpinning = false;
+        let currentRotation = 0; // 记录转盘当前的旋转角度
+
+        // 奖品定义与角度映射
+        // 指针在上方（12点钟方向）。
+        // 旋转逻辑：如果要让 "3元" (位于210度) 指向 12点(0度/360度)，
+        // 转盘需要旋转：360 - 210 = 150度 (相对角度)。
+        const prizes = {
+            '0.1元': { angle: 30, val: 0.1 },
+            '0.3元': { angle: 90, val: 0.3 },
+            '1元':   { angle: 150, val: 1.0 },
+            '3元':   { angle: 210, val: 3.0 },
+            '未中奖': { angle: 270, val: 0.0 },
+            '再来一次': { angle: 330, val: 0.0 }
+        };
+
+        // 预设剧本 (6步)
+        const script = [
+            '3元',        // 第1次
+            '未中奖',      // 第2次
+            '0.3元',      // 第3次
+            '再来一次',    // 第4次 (中奖后会+1次)
+            '0.1元',      // 第5次
+            '未中奖'       // 第6次
+        ];
+
+        const wheelEl = document.getElementById('wheel');
+        const btnEl = document.getElementById('start-btn');
+        const spinCountEl = document.getElementById('spin-count');
+        const moneyCountEl = document.getElementById('money-count');
+        const modalEl = document.getElementById('modal');
+
+        function startSpin() {
+            if (isSpinning || spinsLeft <= 0) return;
+
+            // 1. 扣除次数 (如果是再来一次，后面逻辑会补回来)
+            spinsLeft--;
+            spinCountEl.innerText = spinsLeft;
+
+            isSpinning = true;
+            btnEl.classList.add('disabled');
+
+            // 2. 获取当前目标
+            const targetName = script[stepIndex];
+            const targetInfo = prizes[targetName];
+
+            // 3. 计算旋转角度
+            // 目标角度是 targetInfo.angle。
+            // 此时指针指向0度。我们需要把 targetInfo.angle 转到 0度位置。
+            // 计算公式：目标位置需要逆时针转多少度才能到0度？ -> 360 - targetAngle
+            // 加上多转几圈 (360 * 5)
+            // 加上之前的旋转基数，保持连贯性
+            
+            const targetRotation = 360 - targetInfo.angle; // 这是它需要停留的“绝对视觉角度”
+            
+            // 计算下一次的 CSS rotate 值。
+            // 这里的逻辑是：找到最近的那个目标角度（防止反转），并加上 5 圈
+            const extraSpins = 360 * 5; 
+            
+            // 为了让动画顺滑，我们基于当前的 currentRotation 往上加
+            // 现在的角度模360
+            let currentMod = currentRotation % 360;
+            
+            // 计算差值
+            let distance = targetRotation - currentMod;
+            if (distance < 0) distance += 360; // 保证顺时针转
+
+            currentRotation += (distance + extraSpins);
+
+            // 4. 执行动画
+            wheelEl.style.transform = `rotate(${currentRotation}deg)`;
+
+            // 5. 动画结束回调 (3秒后)
+            setTimeout(() => {
+                handleResult(targetName, targetInfo.val);
+            }, 3000);
+        }
+
+        function handleResult(name, value) {
+            let title = "结果";
+            let msg = "";
+
+            if (name === '再来一次') {
+                title = "运气爆棚！";
+                msg = "抽中【再来一次】，剩余次数 +1";
+                spinsLeft++;
+            } else if (name === '未中奖') {
+                title = "遗憾";
+                msg = "本次未中奖，再接再厉";
+            } else {
+                title = "恭喜中奖";
+                msg = `获得现金红包 ${name}`;
+                totalMoney += value;
+                // 修正浮点数精度
+                totalMoney = Math.round(totalMoney * 100) / 100;
+            }
+
+            // 更新UI
+            spinCountEl.innerText = spinsLeft;
+            moneyCountEl.innerText = totalMoney.toFixed(1);
+
+            // 弹窗
+            showModal(title, msg);
+            
+            // 准备下一步
+            stepIndex++;
+            isSpinning = false;
+            
+            // 检查是否完全结束 (如果次数为0且剧本走完)
+            // 注意：因为剧本设计是6步，而初始是5次，中间有一个+1，所以最后刚好是stepIndex=6且spinsLeft=0
+            if (spinsLeft <= 0) {
+                 btnEl.innerText = "结束";
+            } else {
+                btnEl.classList.remove('disabled');
+            }
+        }
+
+        function showModal(title, msg) {
+            document.getElementById('modal-title').innerText = title;
+            document.getElementById('modal-msg').innerText = msg;
+            
+            // 如果游戏彻底结束，修改弹窗内容
+            if (spinsLeft <= 0) {
+                const finalMsg = document.getElementById('modal-msg');
+                finalMsg.innerHTML = `${msg}<br><br><strong style="color:red;font-size:18px;">游戏结束！<br>最终总金额: ${totalMoney.toFixed(1)} 元</strong>`;
+                document.querySelector('.modal-btn').innerText = "领取奖励"; // 模拟结束按钮
+            } else {
+                document.querySelector('.modal-btn').innerText = "确定";
+            }
+            
+            modalEl.style.display = 'flex';
+        }
+
+        function closeModal() {
+            modalEl.style.display = 'none';
+        }
+
+    </script>
+</body>
+</html>
